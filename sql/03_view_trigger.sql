@@ -131,9 +131,15 @@ CREATE TRIGGER trg_cek_stok_obat
 BEFORE INSERT ON detail_resep
 FOR EACH ROW
 BEGIN
-    DECLARE v_stok INT;
-    SELECT stok INTO v_stok FROM obat WHERE id_obat = NEW.id_obat;
-    IF v_stok < NEW.jumlah THEN
+    DECLARE v_stok_tersedia INT;
+
+    -- Kunci baris obat sampai pengurangan agar sesi lain tidak membaca stok lama.
+    SELECT stok INTO v_stok_tersedia
+    FROM obat
+    WHERE id_obat = NEW.id_obat
+    FOR UPDATE;
+
+    IF v_stok_tersedia < NEW.jumlah THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Stok obat tidak cukup';
     END IF;
 END //
