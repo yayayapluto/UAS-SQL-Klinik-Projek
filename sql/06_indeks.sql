@@ -6,11 +6,8 @@
 -- Sumber  : PRD bagian 8 dan 9, panduan Kafka
 -- Tautan  : ../../docs/PRD.md dan ../../docs/panduan-anggota-5-keamanan-indeks.md
 -- =====================================================================
--- Dua indeks beserta bukti rencana eksekusi sebelum dan sesudah indeks
--- terpasang. MySQL 8.0.16 tidak punya DROP INDEX IF EXISTS, jadi
--- pembuatan indeks didahului pemeriksaan keberadaan nama indeks pada
--- information_schema.statistics; tanpa itu reset-db.sh kedua kali gagal
--- dengan galat 1061 Duplicate key name.
+-- MySQL 8.0 tidak mendukung DROP INDEX IF EXISTS. Periksa metadata
+-- sebelum menghapus indeks agar skrip dapat dijalankan ulang.
 --
 -- Daftar TODO Kenzie. Ganti [ ] menjadi [x] setelah indeks dibuktikan.
 -- [x] idx_pasien_nama pada pasien(nama_pasien)
@@ -26,16 +23,21 @@ USE klinik_pratama;
 --    Sebelum: type ALL, key NULL, rows 10. Sesudah: type range,
 --    key idx_pasien_nama, rows 1.
 -- ---------------------------------------------------------------------
+SET @sql_hapus_indeks = IF(
+    EXISTS (
+        SELECT 1 FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'pasien'
+          AND index_name = 'idx_pasien_nama'
+    ),
+    'DROP INDEX idx_pasien_nama ON pasien',
+    'DO 0'
+);
+PREPARE hapus_indeks FROM @sql_hapus_indeks;
+EXECUTE hapus_indeks;
+DEALLOCATE PREPARE hapus_indeks;
+
 SELECT '--- EXPLAIN sebelum idx_pasien_nama ---' AS bukti;
 EXPLAIN SELECT * FROM pasien WHERE nama_pasien LIKE 'A%';
-
-SET @idx := (SELECT COUNT(*) FROM information_schema.statistics
-    WHERE table_schema = 'klinik_pratama' AND table_name = 'pasien'
-      AND index_name = 'idx_pasien_nama');
-SET @sql := IF(@idx > 0, 'DROP INDEX idx_pasien_nama ON pasien', 'SELECT 1');
-PREPARE stmt FROM @sql;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;
 
 CREATE INDEX idx_pasien_nama ON pasien (nama_pasien);
 
@@ -50,16 +52,21 @@ EXPLAIN SELECT * FROM pasien WHERE nama_pasien LIKE 'A%';
 --    Sebelum: type ALL, key NULL, rows 14. Sesudah: type ref,
 --    key idx_kunjungan_tanggal, rows 1.
 -- ---------------------------------------------------------------------
+SET @sql_hapus_indeks = IF(
+    EXISTS (
+        SELECT 1 FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'kunjungan'
+          AND index_name = 'idx_kunjungan_tanggal'
+    ),
+    'DROP INDEX idx_kunjungan_tanggal ON kunjungan',
+    'DO 0'
+);
+PREPARE hapus_indeks FROM @sql_hapus_indeks;
+EXECUTE hapus_indeks;
+DEALLOCATE PREPARE hapus_indeks;
+
 SELECT '--- EXPLAIN sebelum idx_kunjungan_tanggal ---' AS bukti;
 EXPLAIN SELECT * FROM kunjungan WHERE tanggal_kunjungan = '2026-09-10';
-
-SET @idx := (SELECT COUNT(*) FROM information_schema.statistics
-    WHERE table_schema = 'klinik_pratama' AND table_name = 'kunjungan'
-      AND index_name = 'idx_kunjungan_tanggal');
-SET @sql := IF(@idx > 0, 'DROP INDEX idx_kunjungan_tanggal ON kunjungan', 'SELECT 1');
-PREPARE stmt FROM @sql;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;
 
 CREATE INDEX idx_kunjungan_tanggal ON kunjungan (tanggal_kunjungan, id_jadwal);
 
@@ -78,9 +85,9 @@ SHOW INDEX FROM kunjungan;
 --   bash tools/reset-db.sh
 --     Harapan: seluruh berkas 01 sampai 06 selesai tanpa galat,
 --     database klinik_pratama berisi 2 indeks.
---   bash tools/reset-db.sh sekali lagi
---     Harapan: tetap tanpa galat dan tanpa pesan 1061 Duplicate key
---     name. Ini membuktikan bagian pembuangan indeks bekerja.
+--   bash tools/run-sql.sh 06 dua kali tanpa reset.
+--     Harapan: tidak ada galat nama indeks ganda; kedua EXPLAIN awal
+--     tetap menunjukkan rencana tanpa indeks target.
 --   bash tools/verify.sh
 --     Harapan: 34 pemeriksaan lulus, termasuk bagian D dua pemeriksaan
 --     yang membaca kolom key dari EXPLAIN untuk kedua indeks.
